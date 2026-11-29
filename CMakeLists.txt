@@ -30,3 +30,6 @@ target_include_directories(p2p_uplug PRIVATE
   ${PROJECT_SOURCE_DIR}/include
   Boost:boost
 )
+target_link_libraries(p2p_uplug PRIVATE
+    ${SODIUM_LIBRARY}
+)
