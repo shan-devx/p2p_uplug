@@ -10,11 +10,3 @@ boost::asio::ip::address_v4 my_ip(boost::asio::io_context& io){
   socket.connect({boost::asio::ip::make_address_v4("192.168.0.1"), 53});
   return socket.local_endpoint().address().to_v4();
 }
-
-int main(){
-  Database p;
-  LanTransport a(p);
-  a.start(); 
-
-  std::cin.get();
-}

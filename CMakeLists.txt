@@ -23,7 +23,8 @@ FetchContent_MakeAvailable(pybind11)
   #)
 
 add_executable(p2p_uplug
-    src/transport.cpp
+  src/transport.cpp
+  examples/messaging_app.cpp
 )
 
 target_include_directories(p2p_uplug PRIVATE

@@ -15,7 +15,7 @@
 template <unsigned int N>
 struct CharBuffer{
   private:
-    std::array<char, N> buffer_;
+    std::array<unsigned char, N> buffer_;
 
   public:
     std::strong_ordering operator<=>(const CharBuffer& other) const{
@@ -27,7 +27,7 @@ struct CharBuffer{
       return (unsigned char*)buffer_.data();
     }
 
-    void save(std::array<char, N> b){
+    void save(std::array<unsigned char, N> b){
       buffer_ = b;
     }
 
@@ -47,21 +47,30 @@ struct CharBuffer{
 typedef CharBuffer<crypto_sign_BYTES> Sign;
 
 struct Message{
-  public:
-  std::vector<unsigned char> data;
-  CharBuffer<crypto_sign_PUBLICKEYBYTES> pk; // acts a username too 
+  private:
+  std::vector<unsigned char> data_;
+  CharBuffer<crypto_sign_PUBLICKEYBYTES> pk_; // acts a username too 
 
-  size_t dsize(){return data.size();}
+  public:
+  std::vector<unsigned char> data(){return data_;}
+  unsigned char* pk(){return pk_.data();}
+  void save(std::vector<unsigned char> m, 
+    std::array<unsigned char, crypto_sign_PUBLICKEYBYTES> p)
+  {
+    data_ = std::move(m);
+    pk_.save(p);
+  }
+  size_t dsize(){return data_.size();}
   std::vector<char> serialize() const{ //[data size][data][public key]
-    std::vector<char> payload(sizeof(uint64_t) + data.size() + crypto_sign_PUBLICKEYBYTES);
+    std::vector<char> payload(sizeof(uint64_t) + data_.size() + crypto_sign_PUBLICKEYBYTES);
 
     char* a = (char*)payload.data();
-    uint64_t size = data.size();
+    uint64_t size = data_.size();
     memcpy(a, &size, sizeof(size)); a += sizeof(size);
 
-    std::copy(data.begin(), data.end(), a); a += data.size();
+    std::copy(data_.begin(), data_.end(), a); a += data_.size();
 
-    std::vector<char> sign = pk.serialize();
+    std::vector<char> sign = pk_.serialize();
     std::copy(sign.begin(), sign.end(), a); a += sign.size();
 
     return payload;
@@ -75,12 +84,12 @@ struct Message{
     memcpy(&size, a, sizeof(uint64_t)); a += sizeof(uint64_t);
     if(size != payload.size() - sizeof(uint64_t) - crypto_sign_PUBLICKEYBYTES) 
       return 1;
-    data.resize(size);
+    data_.resize(size);
 
-    std::copy(a, a+data.size(), data.begin()); a += data.size();
+    std::copy(a, a+data_.size(), data_.begin()); a += data_.size();
 
-    if(pk.deserialize({a, payload.data()+payload.size()})){
-      data.clear();
+    if(pk_.deserialize({a, payload.data()+payload.size()})){
+      data_.clear();
       return 1;
     }
 
@@ -93,19 +102,28 @@ struct Database{
   private:
     std::map<Sign, Message> database_;
 
-    int verify_msg(std::pair<Sign, Message> msg){
-      if(crypto_sign_verify_detached(msg.first.data(), msg.second.data.data(), 
-            msg.second.data.size(), msg.second.pk.data()) != 0){
-        return 0;
-      }
-      return 1;
-    }
 
   public:
+  static int verify_msg(std::pair<Sign, Message> msg){
+    if(crypto_sign_verify_detached(msg.first.data(), msg.second.data().data(), 
+          msg.second.data().size(), msg.second.pk()) != 0){
+      return 1;
+    }
+    return 0;
+  }
+
     std::vector<char> db(){
       return db_serialize(database_);
     }
-
+    void push(std::pair<Sign, Message> msg){
+      if(verify_msg(msg) == 0){
+        database_[msg.first] = msg.second;
+      }
+      else{
+        std::clog << "\nMessage verification failed\n";
+      }
+    }
+    //----------for networking----------------------------------------------
     std::vector<char> dsigns(){ //[vector size][signs(crypto_sign_BYTES)]
       std::vector<char> out;
       size_t sz = database_.size();
@@ -152,67 +170,80 @@ struct Database{
       return db_serialize(database_);
     }
 
-    void dpush(std::vector<char>& new_msg){
-      std::map<Sign, Message> desrlz=db_deserialize(new_msg);
+    void dpush(std::vector<char>& msg){
+      std::map<Sign,Message> desrlz = db_deserialize(msg);
       for(std::pair<Sign, Message> i : desrlz){
-        if(verify_msg(i)){
-          database_[i.first] = i.second;
-        }
-        else{
-          std::clog << "\nMessage verification failed\n";
-        }
+        push(i);
       }
     }
 
 // ------------mess----------------------------------------------
 //[map size][[sign(crypto_sign_BYTES)]
 //[message(uint64_t+{sz}+crypto_sign_PUBLICKEYBYTES)]]
-std::vector<char> db_serialize(const std::map<Sign, Message>& db){    
+  static std::vector<char> db_pair_serialize(const std::pair<Sign, Message>& pair){
+    std::vector<char> out;
+    std::vector<char> serlz = pair.first.serialize();
+    out.insert(out.end(), serlz.begin(), serlz.end());
+    serlz = pair.second.serialize();
+    out.insert(out.end(), serlz.begin(), serlz.end());
+
+    return out;
+  }
+  std::vector<char> db_serialize(const std::map<Sign, Message>& db){    
     std::vector<char> out;
     size_t sz = db.size();
     char* p = reinterpret_cast<char*>(&sz);
     out.insert(out.end(), p, p+sizeof(sz));
 
-    for(const auto& [sign, msg] : db){
-      std::vector<char> serlz = sign.serialize();
-      out.insert(out.end(), serlz.begin(), serlz.end());
-
-      serlz = msg.serialize();
-      out.insert(out.end(), serlz.begin(), serlz.end());
+    for(const std::pair<Sign, Message>& i : db){
+      std::vector<char> db_pair = db_pair_serialize(i);
+      out.insert(out.end(), db_pair.begin(), db_pair.end());
     }
     return out;
   }
-  std::map<Sign, Message> db_deserialize(std::vector<char> db){//fkd up
+  static std::pair<Sign, Message> db_pair_deserialize(const std::vector<char>& pair){
+    std::pair<Sign, Message> out;
+    if(out.first.deserialize(std::vector<char>
+          (pair.begin(), pair.begin()+crypto_sign_BYTES)) != 0){
+      std::clog << "\ndatabase deserialization failed\n";
+      return out;
+    }
+    
+    char *a =(char*)pair.data()+crypto_sign_BYTES;
+    uint64_t size;
+    memcpy(&size, a, sizeof(uint64_t));
+    if(size > pair.size()-crypto_sign_BYTES){
+      std::clog << "\ndatabase deserialization failed\n";
+      return out;
+    }
+    if(out.second.deserialize(std::vector<char>(pair.begin()+crypto_sign_BYTES, 
+            pair.begin()+crypto_sign_BYTES+size+sizeof(uint64_t)+crypto_sign_PUBLICKEYBYTES)) != 0){
+      std::clog << "\n!!!database deseriazlization failed\n";
+      return out;
+    }
+
+    return out;
+  }
+  std::map<Sign, Message> db_deserialize(const std::vector<char>& db){//fkd up
     std::map<Sign, Message> out;
     size_t sz;
     memcpy(&sz, db.data(), sizeof(sz));
-    Sign sign_d;
-    Message msg_d;
+    std::pair<Sign, Message> pair;
     int it = sizeof(sz);
 
     for(int i = 0; i < sz; i++){
-      if(sign_d.deserialize(std::vector<char>
-            (db.begin()+it, db.begin()+it+crypto_sign_BYTES)) != 0){
-        std::clog << "\ndatabase deserialization failed\n";
-        return out;
-      }
-      it += crypto_sign_BYTES;
-      
-      char *a =(char*)db.data()+it;
+      char *a =(char*)db.data()+it+crypto_sign_BYTES;
       uint64_t size;
       memcpy(&size, a, sizeof(uint64_t));
       if(size > db.size()-it){
-        std::cout <<"size:"<< size << "\ndb.size:" << db.size()-it << "\n";
         std::clog << "\ndatabase deserialization failed\n";
         return out;
       }
-      if(msg_d.deserialize(std::vector<char>(db.begin()+it, 
-              db.begin()+it+size+sizeof(uint64_t)+crypto_sign_PUBLICKEYBYTES)) != 0){
-        std::clog << "\n!!!database deseriazlization failed\n";
-        return out;
-      }
-      out[sign_d]=msg_d;
-      it += size+sizeof(uint64_t)+crypto_sign_PUBLICKEYBYTES;
+      pair = db_pair_deserialize(std::vector<char>(db.begin()+it,
+        db.begin()+it+crypto_sign_BYTES+size+sizeof(int64_t)+crypto_sign_PUBLICKEYBYTES));
+      it += crypto_sign_BYTES+size+sizeof(int64_t)+crypto_sign_PUBLICKEYBYTES;
+
+      out[pair.first] = pair.second;
     }
     return out;
   }
