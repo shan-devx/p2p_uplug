@@ -10,6 +10,7 @@
 #include <sodium.h>
 #include <array>
 #include <map>
+#include <log.hpp>
 
 // ig serialization and deseriazation is most vulnerable to attack
 template <unsigned int N>
@@ -120,7 +121,7 @@ struct Database{
         database_[msg.first] = msg.second;
       }
       else{
-        std::clog << "\nMessage verification failed\n";
+        Log() << "\nMessage verification failed\n";
       }
     }
     //----------for networking----------------------------------------------
@@ -140,10 +141,6 @@ struct Database{
     std::vector<char> dmissing(std::vector<char>& db){
       std::vector<Sign> missing_keys;
       std::vector<Sign> keys = keys_deserialize(db);
-      if(keys.empty()){
-        std::clog << "\ndeserializing keys failed\n";
-      }
-
 
       for(Sign i : keys){
         if(database_.find(i) == database_.end()){
@@ -158,8 +155,7 @@ struct Database{
       std::map<Sign, Message> out;
 
       if(keys.empty()){
-        std::clog << "\ndeserializing keys failed\n";
-        return db_serialize(database_);
+        return db_serialize(out);
       }
 
       for(Sign i : keys){
@@ -167,7 +163,7 @@ struct Database{
           out[i] = database_[i];
         }
       }
-      return db_serialize(database_);
+      return db_serialize(out);
     }
 
     void dpush(std::vector<char>& msg){
@@ -205,7 +201,7 @@ struct Database{
     std::pair<Sign, Message> out;
     if(out.first.deserialize(std::vector<char>
           (pair.begin(), pair.begin()+crypto_sign_BYTES)) != 0){
-      std::clog << "\ndatabase deserialization failed\n";
+      Log() << "\ndatabase deserialization failed\n";
       return out;
     }
     
@@ -213,12 +209,12 @@ struct Database{
     uint64_t size;
     memcpy(&size, a, sizeof(uint64_t));
     if(size > pair.size()-crypto_sign_BYTES){
-      std::clog << "\ndatabase deserialization failed\n";
+      Log() << "\ndatabase deserialization failed\n";
       return out;
     }
     if(out.second.deserialize(std::vector<char>(pair.begin()+crypto_sign_BYTES, 
             pair.begin()+crypto_sign_BYTES+size+sizeof(uint64_t)+crypto_sign_PUBLICKEYBYTES)) != 0){
-      std::clog << "\n!!!database deseriazlization failed\n";
+      Log() << "\n!!!database deseriazlization failed\n";
       return out;
     }
 
@@ -228,15 +224,23 @@ struct Database{
     std::map<Sign, Message> out;
     size_t sz;
     memcpy(&sz, db.data(), sizeof(sz));
+    if(db.size() < sz){
+      Log() << "\ndatabase deserizalization failed\n";
+      return out;
+    }
     std::pair<Sign, Message> pair;
-    int it = sizeof(sz);
+    size_t it = sizeof(sz);
 
     for(int i = 0; i < sz; i++){
+      if(it+crypto_sign_BYTES+sizeof(uint64_t) <= db.size()){
+        Log() << "\ndatabase deserialization failed\n";
+        return out;
+      }
       char *a =(char*)db.data()+it+crypto_sign_BYTES;
       uint64_t size;
       memcpy(&size, a, sizeof(uint64_t));
       if(size > db.size()-it){
-        std::clog << "\ndatabase deserialization failed\n";
+        Log() << "\ndatabase deserialization failed\n";
         return out;
       }
       pair = db_pair_deserialize(std::vector<char>(db.begin()+it,
@@ -253,16 +257,21 @@ struct Database{
     size_t sz;
     memcpy(&sz, keys.data(), sizeof(sz));
     Sign deserlz;
-    int it = sizeof(sz);
+    size_t it = sizeof(sz);
+
+    if ((keys.size()-sizeof(sz))%crypto_sign_BYTES!= 0 
+      || (keys.size() - sizeof(sz)) / crypto_sign_BYTES != sz) {
+      return out;
+    }
 
     if(sz*deserlz.size()+sizeof(sz) != keys.size()){
-      std::clog << "\nkeys deserialization failed\n";
+      Log() << "\nkeys deserialization failed\n";
       return out;
     }
     for(int i = 0; i < sz; i++){
       if(deserlz.deserialize(std::vector<char>
             (keys.begin()+it, keys.begin()+it+crypto_sign_BYTES)) != 0){
-        std::clog << "\nkey deserialization failed\n";
+        Log() << "\nkey deserialization failed\n";
         it+= crypto_sign_BYTES;
         continue;
       };

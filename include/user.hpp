@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sodium/utils.h>
 #include <transport/lan.hpp>
+#include <log.hpp>
 
 // change it later (to support cross platform)
 #define USER_SK_SAVE_PATH "./p2p_key"
@@ -22,11 +23,11 @@ class UserManager{
 
   UserManager(){
     if (sodium_init() < 0) {
-      std::clog << "\nerror loding sodium library\n";
+      Log() << "\nerror loding sodium library\n";
     }
     std::ifstream file(USER_PK_SAVE_PATH, std::ios::binary);
     if(!file.is_open()){
-      std::clog << "\nUser is not initizalized\n";
+      Log() << "\nUser is not initizalized\n";
       this->ok = false;
     }
 
@@ -40,7 +41,7 @@ class UserManager{
     unsigned char sk[crypto_sign_SECRETKEYBYTES];
 
     if(crypto_sign_keypair(pk, sk) != 0){
-      std::clog << "\ninit_user failed\n";
+      Log() << "\ninit_user failed\n";
       return 1;
     };
     memcpy(this->pk_, pk, crypto_sign_PUBLICKEYBYTES);
@@ -56,7 +57,7 @@ class UserManager{
       salt, crypto_pwhash_OPSLIMIT_INTERACTIVE, 
       crypto_pwhash_MEMLIMIT_INTERACTIVE, crypto_pwhash_ALG_DEFAULT) != 0)
     {
-    std::clog << "\nerror while running crypto_pwhash()\n";
+    Log() << "\nerror while running crypto_pwhash()\n";
     return 1;
     }
 
@@ -65,14 +66,14 @@ class UserManager{
     unsigned char out[crypto_secretbox_MACBYTES + sizeof sk];
 
     if(crypto_secretbox_easy(out, sk, sizeof sk, nonce, key) != 0){
-        std::clog << "\nerror while running crypto_secretbox_easy()\n";
+        Log() << "\nerror while running crypto_secretbox_easy()\n";
         return 1;
     }
 
     // saving
     std::ofstream file(USER_SK_SAVE_PATH, std::ios::binary);
     if(!file){
-      std::clog << "\nerror opening sk save path\n";
+      Log() << "\nerror opening sk save path\n";
       return 1;
     }
 
@@ -83,7 +84,7 @@ class UserManager{
 
     file.open(USER_PK_SAVE_PATH, std::ios::binary);
     if(!file){
-      std::clog << "\nerror opening pk save path\n";
+      Log() << "\nerror opening pk save path\n";
       return 1;
     }
     file.write(reinterpret_cast<const char*>(pk), sizeof pk);
@@ -99,7 +100,7 @@ class UserManager{
     std::array<unsigned char, crypto_sign_SECRETKEYBYTES>& sk){
     std::fstream file(USER_SK_SAVE_PATH);
     if(!file){
-      std::clog << "\nsk file doesn't exist\n";
+      Log() << "\nsk file doesn't exist\n";
       return 1;
     }
 
@@ -119,7 +120,7 @@ class UserManager{
           salt, crypto_pwhash_OPSLIMIT_INTERACTIVE, 
       crypto_pwhash_MEMLIMIT_INTERACTIVE, crypto_pwhash_ALG_DEFAULT) != 0)
     {
-      std::clog << "\nerror while running crypto_pwhash()\n";
+      Log() << "\nerror while running crypto_pwhash()\n";
       return 1;
     }
     
@@ -127,7 +128,7 @@ class UserManager{
     if(crypto_secretbox_open_easy(decrypted, encrypted, sizeof encrypted, 
           nonce, pwkey) != 0)
     {
-      std::clog << "\nerror getting secret key\n";
+      Log() << "\nerror getting secret key\n";
       return 1;
     }
 
@@ -142,7 +143,7 @@ class UserManager{
   int get_pk(std::array<unsigned char, crypto_sign_PUBLICKEYBYTES>& pk){
     std::ifstream file(USER_PK_SAVE_PATH, std::ios::binary);
     if(!file){
-      std::clog << "\nerror sk file doesn't exist\n";
+      Log() << "\nerror sk file doesn't exist\n";
       return 1;
     }
 

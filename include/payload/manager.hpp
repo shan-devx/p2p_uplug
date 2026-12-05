@@ -5,6 +5,7 @@
 #include <transport/manager.hpp>
 #include <user.hpp>
 #include <utility>
+#include <log.hpp>
 
 class PayloadManager{
   private:
@@ -25,7 +26,7 @@ class PayloadManager{
     if(crypto_sign_detached(sign.data(), &sign_len,
       (unsigned char*)msg.data(),
       (unsigned long long)msg.size(), sk.data())!=0){
-      std::clog << "\nsigning msg failed\n";
+      Log() << "\nsigning msg failed\n";
       return 1;
     }
     sodium_memzero(sk.data(), sk.size());

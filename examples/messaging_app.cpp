@@ -3,8 +3,11 @@
 #include <user.hpp>
 #include <iostream>
 #include <string>
+#include <log.hpp>
 
 int main(){
+  Log::init("log_p2p.txt");
+
   Database db;
   // !!!implement database persistence
   
@@ -21,16 +24,24 @@ int main(){
 
   // !!!print previous chats
   transport.set_on_payload([](Message payload){
-    std::cout << "[MESSAGE]: ";
+    Log() << "\n[MESSAGE]: ";
     for(char i : payload.data()){
       std::cout << i;
     }
     std::cout << "\n";
   });
 
-  std::string msg; std::cin >> msg;
-  std::string pwd; std::cin >> pwd;
-  payload.post(msg, pwd);
+  while(true){
+    std::cout << "msg: ";
+    std::string msg; std::cin >> msg;
 
-  std::cin.get();
+    std::cout << "password: ";
+    std::string pwd; std::cin >> pwd;
+    if(payload.post(msg, pwd) != 0){
+      std::cout << "wrong password\n";
+    }
+    else{
+      std::cout << "msg sent\n";
+    }
+  }
 }

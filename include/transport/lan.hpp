@@ -15,6 +15,7 @@
 #include <iostream>
 #include <sodium.h>
 #include <payload/struct.hpp>
+#include <log.hpp>
 
 #define INTRODUCER_WAIT 5
 #define USER_PIPE_PORT 60009
@@ -45,11 +46,11 @@ typedef std::pair<std::vector<char>, std::function<void()> const> msg_pair;
           [msg,this](const boost::system::error_code& e, std::size_t byte)
         {
         if(e){
-          std::clog << "\nmsg not sent\n";
+          Log() << "\nmsg not sent\n";
           // handle error properly
         }
         else{
-          std::clog << "\n[LOG] " << byte << " sent\n";
+          Log() << "\n" << byte << " sent\n";
           msg->second();
         }
         
@@ -78,6 +79,8 @@ typedef std::pair<std::vector<char>, std::function<void()> const> msg_pair;
       boost::asio::post(socket_.get_executor(), [msg, lambda, this]()
         {
           send_queue_.push(std::move(msg_pair(msg, lambda)));
+
+          this->raw_send();
         });
     }
 
@@ -171,7 +174,7 @@ class LanTransport{
         std::string msg = "P2P_INTRODUCER"+
           std::to_string(user_pipe_acceptor_.local_endpoint().port());
 
-          std::clog << "\nintroducer sent (" << msg << ")\n";
+          Log() << "\nintroducer sent (" << msg << ")\n";
 
         introducer_socket_.send_to(boost::asio::buffer(msg),
             udp::endpoint(boost::asio::ip::address_v4::broadcast(), 60007));
@@ -187,7 +190,7 @@ class LanTransport{
           LanUserPipePeers::pointer peer = LanUserPipePeers::create(io_context_);
 
           std::string m(recv_buff_.data(), bytes);
-          std::clog << "\nreceived\n" << m;
+          Log() << "\nreceived\n" << m;
           unsigned short port = static_cast<unsigned short>(std::stoi(m.substr(14)));
           tcp::endpoint connected_pipe_endpoint{sender_endpoint_.address(), port};
 
@@ -210,13 +213,13 @@ class LanTransport{
           peer->socket().async_connect(connected_pipe_endpoint, 
             [this, peer](const boost::system::error_code& e){
               if(!e){
-                std::clog << "\nconnected to peer\n";
+                Log() << "\nconnected to peer\n";
                 connected_pipe_peers_.push_back(peer);
 
 
                 handshake_send_db(peer, [this, peer](){
                   handshake_receive_db(peer, [this, peer](){
-                    std::clog << "\nhandshake a complete\n";
+                    Log() << "\nhandshake a complete\n";
                     payload_listener(peer);
                   });
                 });
@@ -240,7 +243,7 @@ class LanTransport{
 
           handshake_receive_db(peer, [this, peer](){
             handshake_send_db(peer, [this, peer](){
-              std::clog << "\nhandshake b complete\n";
+              Log() << "\nhandshake b complete\n";
               payload_listener(peer);
             });
           });
