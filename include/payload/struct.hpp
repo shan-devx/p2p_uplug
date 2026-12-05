@@ -5,7 +5,6 @@
 #include <compare>
 #include <cstdint>
 #include <cstring>
-#include <iostream>
 #include <vector>
 #include <sodium.h>
 #include <array>
@@ -113,65 +112,68 @@ struct Database{
     return 0;
   }
 
-    std::vector<char> db(){
-      return db_serialize(database_);
+
+  std::vector<char> ddb(){
+    return db_serialize(database_);
+  }
+  void push(std::pair<Sign, Message> msg){
+    database_[msg.first] = msg.second;
+  }
+
+  void append(const std::map<Sign, Message>& msg){
+    for(std::pair<Sign, Message> i : msg){
+      push(i);
     }
-    void push(std::pair<Sign, Message> msg){
-      if(verify_msg(msg) == 0){
-        database_[msg.first] = msg.second;
-      }
-      else{
-        Log() << "\nMessage verification failed\n";
+  }
+
+  //----------for networking----------------------------------------------
+  std::vector<char> dsigns(){ //[vector size][signs(crypto_sign_BYTES)]
+    std::vector<char> out;
+    size_t sz = database_.size();
+    char* p = reinterpret_cast<char*>(&sz);
+    out.insert(out.end(), p, p+sizeof(sz));
+
+    for(const auto& [sign, mess] : database_){
+      std::vector<char> serlz = sign.serialize();
+      out.insert(out.end(), serlz.begin(), serlz.end());
+    }
+    return out;
+  }
+
+  std::vector<char> dmissing(std::vector<char>& db){
+    std::vector<Sign> missing_keys;
+    std::vector<Sign> keys = keys_deserialize(db);
+
+    for(Sign i : keys){
+      if(database_.find(i) == database_.end()){
+        missing_keys.push_back(i);
       }
     }
-    //----------for networking----------------------------------------------
-    std::vector<char> dsigns(){ //[vector size][signs(crypto_sign_BYTES)]
-      std::vector<char> out;
-      size_t sz = database_.size();
-      char* p = reinterpret_cast<char*>(&sz);
-      out.insert(out.end(), p, p+sizeof(sz));
+    return keys_serialize(missing_keys);
+  }
 
-      for(const auto& [sign, mess] : database_){
-        std::vector<char> serlz = sign.serialize();
-        out.insert(out.end(), serlz.begin(), serlz.end());
-      }
-      return out;
-    }
+  std::vector<char> dfind(std::vector<char>& signs){
+    std::vector<Sign> keys = keys_deserialize(signs);
+    std::map<Sign, Message> out;
 
-    std::vector<char> dmissing(std::vector<char>& db){
-      std::vector<Sign> missing_keys;
-      std::vector<Sign> keys = keys_deserialize(db);
-
-      for(Sign i : keys){
-        if(database_.find(i) == database_.end()){
-          missing_keys.push_back(i);
-        }
-      }
-      return keys_serialize(missing_keys);
-    }
-
-    std::vector<char> dfind(std::vector<char>& signs){
-      std::vector<Sign> keys = keys_deserialize(signs);
-      std::map<Sign, Message> out;
-
-      if(keys.empty()){
-        return db_serialize(out);
-      }
-
-      for(Sign i : keys){
-        if(database_.find(i) != database_.end()){
-          out[i] = database_[i];
-        }
-      }
+    if(keys.empty()){
       return db_serialize(out);
     }
 
-    void dpush(std::vector<char>& msg){
-      std::map<Sign,Message> desrlz = db_deserialize(msg);
-      for(std::pair<Sign, Message> i : desrlz){
-        push(i);
+    for(Sign i : keys){
+      if(database_.find(i) != database_.end()){
+        out[i] = database_[i];
       }
     }
+    return db_serialize(out);
+  }
+
+  void dappend(const std::vector<char>& msg){
+    std::map<Sign,Message> desrlz = db_deserialize(msg);
+    append(desrlz);
+  }
+
+
 
 // ------------mess----------------------------------------------
 //[map size][[sign(crypto_sign_BYTES)]
@@ -218,21 +220,27 @@ struct Database{
       return out;
     }
 
-    return out;
+    if(verify_msg(out) == 0){
+      return out;
+    }
+    else{
+      Log() << "\npair verification failed\n";
+      return {};
+    }
   }
-  std::map<Sign, Message> db_deserialize(const std::vector<char>& db){//fkd up
+  static std::map<Sign, Message> db_deserialize(const std::vector<char>& db){//fkd up
     std::map<Sign, Message> out;
     size_t sz;
-    memcpy(&sz, db.data(), sizeof(sz));
-    if(db.size() < sz){
+    if(db.size() < sizeof(size_t)){
       Log() << "\ndatabase deserizalization failed\n";
       return out;
     }
+    memcpy(&sz, db.data(), sizeof(sz));
     std::pair<Sign, Message> pair;
     size_t it = sizeof(sz);
 
     for(int i = 0; i < sz; i++){
-      if(it+crypto_sign_BYTES+sizeof(uint64_t) <= db.size()){
+      if(it+crypto_sign_BYTES+sizeof(uint64_t) > db.size()){
         Log() << "\ndatabase deserialization failed\n";
         return out;
       }
@@ -247,7 +255,12 @@ struct Database{
         db.begin()+it+crypto_sign_BYTES+size+sizeof(int64_t)+crypto_sign_PUBLICKEYBYTES));
       it += crypto_sign_BYTES+size+sizeof(int64_t)+crypto_sign_PUBLICKEYBYTES;
 
-      out[pair.first] = pair.second;
+      if(verify_msg(pair) == 0){
+        out[pair.first] = pair.second;
+      }
+      else{
+        Log() << "\npair verification failed\n";
+      }
     }
     return out;
   }

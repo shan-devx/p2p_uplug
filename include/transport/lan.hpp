@@ -3,7 +3,10 @@
 
 #include <array>
 #include <boost/asio.hpp>
+#include <boost/asio/completion_condition.hpp>
+#include <boost/asio/read.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <istream>
@@ -26,38 +29,51 @@ using boost::asio::ip::tcp;
 
 boost::asio::ip::address_v4 my_ip(boost::asio::io_context& io);
 
+struct msg_pair{
+  std::array<char, sizeof(uint64_t)> header;
+  std::vector<char> msg;
+  std::function<void()> lambda;
+};
 class LanUserPipePeers : public std::enable_shared_from_this<LanUserPipePeers>{
-typedef std::pair<std::vector<char>, std::function<void()> const> msg_pair;
   private:
     tcp::socket socket_;
     std::queue<msg_pair> send_queue_;
-    bool sending_;
+    bool sending_=false;
 
 
     void raw_send(){
-      if(sending_) return;
+      if(sending_ || send_queue_.empty()) return;
 
       sending_ = true;
       auto msg = std::make_shared<msg_pair>(std::move(send_queue_.front()));
       send_queue_.pop();
 
+      auto self = shared_from_this();
+
       boost::asio::async_write(socket_, 
-          boost::asio::buffer((*msg).first), 
-          [msg,this](const boost::system::error_code& e, std::size_t byte)
-        {
-        if(e){
-          Log() << "\nmsg not sent\n";
-          // handle error properly
-        }
-        else{
-          Log() << "\n" << byte << " sent\n";
-          msg->second();
-        }
-        
-        sending_ = false;
-        if(!send_queue_.empty()){
-          raw_send();
-        }
+        boost::asio::buffer(msg->header), 
+        [msg, self](const boost::system::error_code& e, std::size_t bytes){
+          if(!e){
+            Log() << "\n" << bytes << " sent\n";
+            boost::asio::async_write(self->socket_,
+              boost::asio::buffer(msg->msg),
+              [msg, self](const boost::system::error_code& e, std::size_t bytes){
+              self->sending_ = false;
+              if(!e){
+                Log() << "\n" << bytes << " sent\n";
+              }
+
+              if(msg->lambda){
+                msg->lambda();
+              }
+              self->raw_send();
+            });
+          }
+          else{
+            Log() << "\nsending failed\n";
+            self->sending_ = false;
+            return;
+          }
       });
     }
 
@@ -75,18 +91,39 @@ typedef std::pair<std::vector<char>, std::function<void()> const> msg_pair;
 
     void send(std::vector<char> msg, std::function<void()> const lambda){
       // !!! not sure if it will work cross platform(for struct n stuff)
-      msg.push_back('\n');
-      boost::asio::post(socket_.get_executor(), [msg, lambda, this]()
+      auto self = shared_from_this();
+      boost::asio::post(socket_.get_executor(), [msg, lambda, self]()
         {
-          send_queue_.push(std::move(msg_pair(msg, lambda)));
+          std::array<char, sizeof(uint64_t)> prepend;
+          uint64_t a = (uint64_t)msg.size();
+          memcpy(prepend.data(), &a, sizeof(uint64_t));
 
-          this->raw_send();
+          self->send_queue_.push(std::move(msg_pair(prepend, msg, lambda)));
+
+          self->raw_send();
         });
     }
 
     void read(boost::asio::streambuf &recv_buff, std::function<
         void(const boost::system::error_code& e, std::size_t bytes)> const lambda){
-      boost::asio::async_read_until(socket_, recv_buff, '\n' , lambda);
+      auto self = shared_from_this();
+      boost::asio::post(socket_.get_executor(),[self, lambda, &recv_buff](){
+          auto prepend = std::make_shared<std::vector<char>>(sizeof(uint64_t));
+        boost::asio::async_read(self->socket_, boost::asio::buffer(*prepend), 
+        [prepend, lambda, self, &recv_buff](const boost::system::error_code& e, std::size_t bytes){
+        if(!e){
+          uint64_t len; memcpy(&len, prepend->data(), sizeof(len));
+          boost::asio::async_read(self->socket_, recv_buff, 
+            boost::asio::transfer_exactly(len), 
+            [lambda](const boost::system::error_code& e, size_t bytes){
+              lambda(e, bytes);
+            });
+        }
+        else{
+          lambda(e,bytes);
+        }
+        });
+      });
     }
 };
 
@@ -105,14 +142,13 @@ class LanTransport{
   std::vector<LanUserPipePeers::pointer> user_pipe_peers_;
   std::vector<LanUserPipePeers::pointer> connected_pipe_peers_;
 
-  Database database_;
+  Database& database_;
 
   std::function<void(Message)> on_payload_;
 
   // thinking of replacing with callback registry
   void handshake_send_db(LanUserPipePeers::pointer peer, std::function<void()> const& lambda){
-    std::shared_ptr<std::vector<char>> signs 
-      = std::make_shared<std::vector<char>>(database_.dsigns());
+    auto signs = std::make_shared<std::vector<char>>(database_.dsigns());
     // send signatures
     peer->send(*signs, [signs,this,peer,lambda](){
       auto buffer = std::make_shared<boost::asio::streambuf>();
@@ -157,7 +193,11 @@ class LanTransport{
                 std::istream is(msg.get());
                 std::vector<char> b(msg->size());
                 is.read(b.data(), b.size());
-                database_.dpush(b);
+                std::map<Sign, Message> desrlz = Database::db_deserialize(b);
+                database_.append(desrlz);
+                for(std::pair<Sign, Message> i : desrlz){
+                  notify_payload(i.second);
+                }
 
                 lambda();
               }
@@ -204,10 +244,17 @@ class LanTransport{
           }
           // already other user connected to user's pipe(no need to do it 2 way)
           for(auto i : user_pipe_peers_){ 
-            if(i->socket().remote_endpoint() != connected_pipe_endpoint){
+            if(i->socket().remote_endpoint() == connected_pipe_endpoint){
               introducer_listener();
               return;
             }
+          }
+
+          auto local_ip = my_ip(io_context_);
+          auto remote_ip = sender_endpoint_.address().to_v4();
+          if(local_ip >= remote_ip){
+            introducer_listener();
+            return;
           }
 
           peer->socket().async_connect(connected_pipe_endpoint, 
@@ -239,6 +286,21 @@ class LanTransport{
         [this, peer](const boost::system::error_code& e)
       {
         if(!e){
+
+        //temporary
+          for(auto i : connected_pipe_peers_){
+            if(i->socket().remote_endpoint() == peer->socket().remote_endpoint()){
+              user_pipe();
+              return;
+            }
+          }
+          for(auto i : user_pipe_peers_){
+            if(i->socket().remote_endpoint() == peer->socket().remote_endpoint()){
+              user_pipe();
+              return;
+            }
+          }
+
           user_pipe_peers_.push_back(peer);
 
           handshake_receive_db(peer, [this, peer](){
@@ -263,12 +325,10 @@ class LanTransport{
           is.read(b.data(), b.size());
           
           std::pair<Sign, Message> pair = Database::db_pair_deserialize(b);
-          if(Database::verify_msg(pair) != 0){
-            payload_listener(peer);
-            return;
+          if(pair.second.dsize() > 0){
+            database_.push(pair);
+            notify_payload(pair.second);
           }
-          
-          notify_payload(pair.second);
           payload_listener(peer);
         }
       });
@@ -291,7 +351,7 @@ class LanTransport{
   }
 
   public:
-  LanTransport(Database p) : introducer_timer_(io_context_), 
+  LanTransport(Database& p) : introducer_timer_(io_context_), 
     introducer_socket_(io_context_, udp::endpoint(udp::v4(), INTRODUCER_PORT)),
     user_pipe_endpoint_(tcp::v4(), USER_PIPE_PORT),
     user_pipe_acceptor_(io_context_, user_pipe_endpoint_), database_(p)
