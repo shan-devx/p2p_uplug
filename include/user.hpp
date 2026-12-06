@@ -98,7 +98,7 @@ class UserManager{
 
   int get_sk(const std::string& passwd, 
     std::array<unsigned char, crypto_sign_SECRETKEYBYTES>& sk){
-    std::fstream file(USER_SK_SAVE_PATH);
+    std::ifstream file(USER_SK_SAVE_PATH);
     if(!file){
       Log() << "\nsk file doesn't exist\n";
       return 1;

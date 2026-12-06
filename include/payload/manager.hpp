@@ -45,6 +45,11 @@ class PayloadManager{
 
     return 0;
   }
+
+  void set_on_payload(std::function<void(Message)> lambda){
+    transport_.set_on_payload(lambda);
+    db_.set_on_payload(lambda);
+  }
 };
 
 #endif

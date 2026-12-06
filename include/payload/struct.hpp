@@ -5,11 +5,17 @@
 #include <compare>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <functional>
+#include <ios>
+#include <string>
 #include <vector>
 #include <sodium.h>
 #include <array>
 #include <map>
 #include <log.hpp>
+
+#define DATABASE_SAVE_PATH "./db.bin"
 
 // ig serialization and deseriazation is most vulnerable to attack
 template <unsigned int N>
@@ -54,6 +60,15 @@ struct Message{
   public:
   std::vector<unsigned char> data(){return data_;}
   unsigned char* pk(){return pk_.data();}
+
+  std::string user_name(){
+    char b[64];
+    sodium_bin2base64(b, sizeof(b), pk_.data(), pk_.size(), 
+        sodium_base64_VARIANT_URLSAFE_NO_PADDING);
+
+    return "user_"+std::string(b);
+  }
+
   void save(std::vector<unsigned char> m, 
     std::array<unsigned char, crypto_sign_PUBLICKEYBYTES> p)
   {
@@ -62,7 +77,8 @@ struct Message{
   }
   size_t dsize(){return data_.size();}
   std::vector<char> serialize() const{ //[data size][data][public key]
-    std::vector<char> payload(sizeof(uint64_t) + data_.size() + crypto_sign_PUBLICKEYBYTES);
+    std::vector<char> payload(sizeof(uint64_t) + data_.size() 
+        + crypto_sign_PUBLICKEYBYTES);
 
     char* a = (char*)payload.data();
     uint64_t size = data_.size();
@@ -98,10 +114,11 @@ struct Message{
 };
 
 // serialization n deserialization approch is unconsistant
+// remove all the d- type function whcih deserialize and serialize by themself
 struct Database{
   private:
     std::map<Sign, Message> database_;
-
+    std::function<void(Message)> on_payload_;
 
   public:
   static int verify_msg(std::pair<Sign, Message> msg){
@@ -112,6 +129,45 @@ struct Database{
     return 0;
   }
 
+  void set_on_payload(std::function<void(Message)> lambda){
+    on_payload_=std::move(lambda);
+  }
+  void notify_payload(Message m){
+    if(on_payload_){
+      on_payload_(m);
+    }
+  }
+
+  int save(){
+    std::ofstream file(DATABASE_SAVE_PATH, std::ios::trunc);
+    if(!file){
+      Log() << "\nsaving database failed\n";
+      return 1;
+    }
+    
+    std::vector<char> a = Database::db_serialize(database_);
+    file.write(a.data(), a.size());
+
+    Log() << "\ndatabase saved\n";
+    return 0;
+  }
+  int load(){
+    std::ifstream file(DATABASE_SAVE_PATH, std::ios::binary);
+    if(!file){
+      Log() << "\nloading database failed\n";
+      return 1;
+    }
+
+    std::vector<char> db((std::istreambuf_iterator<char>(file)), 
+        std::istreambuf_iterator<char>());
+    this->append(db_deserialize(db));
+
+    for(std::pair<Sign, Message> i : database_){
+      notify_payload(i.second);
+    }
+    
+    return 0;
+  }
 
   std::vector<char> ddb(){
     return db_serialize(database_);

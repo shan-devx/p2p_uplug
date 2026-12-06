@@ -129,7 +129,7 @@ class LanUserPipePeers : public std::enable_shared_from_this<LanUserPipePeers>{
 
 class LanTransport{
   private:
-  boost::asio::io_context io_context_;
+  boost::asio::io_context& io_context_;
   
   boost::asio::steady_timer introducer_timer_;
   udp::socket introducer_socket_;
@@ -351,7 +351,8 @@ class LanTransport{
   }
 
   public:
-  LanTransport(Database& p) : introducer_timer_(io_context_), 
+  LanTransport(Database& p, boost::asio::io_context& io) :io_context_(io), 
+    introducer_timer_(io_context_), 
     introducer_socket_(io_context_, udp::endpoint(udp::v4(), INTRODUCER_PORT)),
     user_pipe_endpoint_(tcp::v4(), USER_PIPE_PORT),
     user_pipe_acceptor_(io_context_, user_pipe_endpoint_), database_(p)

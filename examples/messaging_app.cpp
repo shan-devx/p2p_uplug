@@ -1,3 +1,4 @@
+#include <memory>
 #include <payload/manager.hpp>
 #include <transport/manager.hpp>
 #include <user.hpp>
@@ -8,12 +9,11 @@
 int main(){
   Log::init("log_p2p.txt");
 
-  Database db;
-  // !!!implement database persistence
-  
+  auto db = std::make_shared<Database>();
+
   UserManager user;
   TransportManager transport(db);
-  PayloadManager payload(db, transport, user);
+  PayloadManager payload(*db, transport, user);
 
   if(!user.ok){
     std::string pass;
@@ -21,14 +21,14 @@ int main(){
     std::getline(std::cin, pass);
     user.init_user(pass);
   }
-
-  transport.set_on_payload([](Message payload){
-    std::cout << "\npeer:- ";
+  payload.set_on_payload([](Message payload){
+    std::cout << "\n" << payload.user_name() << ":- ";
     for(char i : payload.data()){
     std::cout << i;
     }
     std::cout << "\n";
   });
+  db->load();
 
   while(true){
     std::cout << "msg: ";
