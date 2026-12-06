@@ -30,8 +30,8 @@ using boost::asio::ip::tcp;
 boost::asio::ip::address_v4 my_ip(boost::asio::io_context& io);
 
 struct msg_pair{
-  std::array<char, sizeof(uint64_t)> header;
-  std::vector<char> msg;
+  std::array<uint8_t, sizeof(uint64_t)> header;
+  std::vector<uint8_t> msg;
   std::function<void()> lambda;
 };
 class LanUserPipePeers : public std::enable_shared_from_this<LanUserPipePeers>{
@@ -89,12 +89,12 @@ class LanUserPipePeers : public std::enable_shared_from_this<LanUserPipePeers>{
       return socket_;
     }
 
-    void send(std::vector<char> msg, std::function<void()> const lambda){
+    void send(std::vector<uint8_t> msg, std::function<void()> const lambda){
       // !!! not sure if it will work cross platform(for struct n stuff)
       auto self = shared_from_this();
       boost::asio::post(socket_.get_executor(), [msg, lambda, self]()
         {
-          std::array<char, sizeof(uint64_t)> prepend;
+          std::array<uint8_t, sizeof(uint64_t)> prepend;
           uint64_t a = (uint64_t)msg.size();
           memcpy(prepend.data(), &a, sizeof(uint64_t));
 
@@ -108,7 +108,7 @@ class LanUserPipePeers : public std::enable_shared_from_this<LanUserPipePeers>{
         void(const boost::system::error_code& e, std::size_t bytes)> const lambda){
       auto self = shared_from_this();
       boost::asio::post(socket_.get_executor(),[self, lambda, &recv_buff](){
-          auto prepend = std::make_shared<std::vector<char>>(sizeof(uint64_t));
+          auto prepend = std::make_shared<std::vector<uint8_t>>(sizeof(uint64_t));
         boost::asio::async_read(self->socket_, boost::asio::buffer(*prepend), 
         [prepend, lambda, self, &recv_buff](const boost::system::error_code& e, std::size_t bytes){
         if(!e){
@@ -148,7 +148,7 @@ class LanTransport{
 
   // thinking of replacing with callback registry
   void handshake_send_db(LanUserPipePeers::pointer peer, std::function<void()> const& lambda){
-    auto signs = std::make_shared<std::vector<char>>(database_.dsigns());
+    auto signs = std::make_shared<std::vector<uint8_t>>(database_.dsigns());
     // send signatures
     peer->send(*signs, [signs,this,peer,lambda](){
       auto buffer = std::make_shared<boost::asio::streambuf>();
@@ -157,12 +157,12 @@ class LanTransport{
         [buffer, peer,this,lambda](const boost::system::error_code& e, size_t bytes){
           if(!e){
             std::istream is(buffer.get());
-            std::vector<char> b(buffer->size());
-            is.read(b.data(), b.size());
+            std::vector<uint8_t> b(buffer->size());
+            is.read((char*)b.data(), b.size());
 
             // send messages
-            std::shared_ptr<std::vector<char>> peer_missing 
-              = std::make_shared<std::vector<char>>(database_.dfind(b));
+            std::shared_ptr<std::vector<uint8_t>> peer_missing 
+              = std::make_shared<std::vector<uint8_t>>(Database::db_serialize(database_.find(b)));
             peer->send(*peer_missing,
               [peer, peer_missing,lambda](){
 
@@ -179,11 +179,12 @@ class LanTransport{
       [buffer,peer, this,lambda](const boost::system::error_code& e, size_t bytes){
         if(!e){
           std::istream is(buffer.get());
-          std::vector<char> b(buffer->size());
-          is.read(b.data(), b.size());
+          std::vector<uint8_t> b(buffer->size());
+          is.read((char*)b.data(), b.size());
           // ask for missing messages
           auto missing
-            = std::make_shared<std::vector<char>>(database_.dmissing(b));
+            = std::make_shared<std::vector<uint8_t>>(
+              Database::keys_serialize(database_.missing(Database::keys_deserialize(b))));
           peer->send(*missing, [missing,peer,this,lambda](){
             // receive missing messages
             auto msg = std::make_shared<boost::asio::streambuf>();
@@ -191,8 +192,8 @@ class LanTransport{
               [msg,this,lambda, peer](const boost::system::error_code& e, size_t bytes){
               if(!e){
                 std::istream is(msg.get());
-                std::vector<char> b(msg->size());
-                is.read(b.data(), b.size());
+                std::vector<uint8_t> b(msg->size());
+                is.read((char*)b.data(), b.size());
                 std::map<Sign, Message> desrlz = Database::db_deserialize(b);
                 database_.append(desrlz);
                 for(std::pair<Sign, Message> i : desrlz){
@@ -321,8 +322,8 @@ class LanTransport{
       [buffer, this, peer](const boost::system::error_code & e, std::size_t size){
         if(!e){
           std::istream is(buffer.get());
-          std::vector<char> b(buffer->size());
-          is.read(b.data(), b.size());
+          std::vector<uint8_t> b(buffer->size());
+          is.read((char*)b.data(), b.size());
           
           std::pair<Sign, Message> pair = Database::db_pair_deserialize(b);
           if(pair.second.dsize() > 0){
@@ -364,7 +365,7 @@ class LanTransport{
     io_context_.stop();
     if(introducer_thread_.joinable()) introducer_thread_.join();
   }
-  void shout(const std::vector<char> &msg, std::function<void()> const& lambda){
+  void shout(const std::vector<uint8_t> &msg, std::function<void()> const& lambda){
     for(LanUserPipePeers::pointer i : connected_pipe_peers_){
       i->send(msg, lambda);
     }

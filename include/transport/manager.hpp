@@ -4,6 +4,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
 #include <csignal>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <payload/struct.hpp>
@@ -21,7 +22,7 @@ class TransportManager{
   LanTransport lan_;
   boost::asio::signal_set signals;
 
-  void shout(const std::vector<char> &msg){
+  void shout(const std::vector<uint8_t> &msg){
     lan_.shout(msg, [](){});
   } 
 

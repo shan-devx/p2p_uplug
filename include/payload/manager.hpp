@@ -1,6 +1,7 @@
 #ifndef PAYLOAD_MANAGER__HPP
 #define PAYLOAD_MANAGER__HPP
 
+#include <cstdint>
 #include <payload/struct.hpp>
 #include <transport/manager.hpp>
 #include <user.hpp>
@@ -18,8 +19,8 @@ class PayloadManager{
     db_(db), transport_(tp), user_(user){}
 
   int post(std::string msg, std::string pwd){
-    std::array<unsigned char, crypto_sign_BYTES> sign;
-    std::array<unsigned char, crypto_sign_SECRETKEYBYTES> sk; 
+    std::array<uint8_t, crypto_sign_BYTES> sign;
+    std::array<uint8_t, crypto_sign_SECRETKEYBYTES> sk; 
     if(user_.get_sk(pwd, sk) != 0) return 1;
     unsigned long long sign_len;
     unsigned long long msg_len;
@@ -31,12 +32,12 @@ class PayloadManager{
     }
     sodium_memzero(sk.data(), sk.size());
 
-    std::array<unsigned char, crypto_sign_PUBLICKEYBYTES> pk;
+    std::array<uint8_t, crypto_sign_PUBLICKEYBYTES> pk;
     if(user_.get_pk(pk)!=0) return 1;
 
     Sign psign; psign.save(sign);
     Message pmsg; 
-    pmsg.save(std::vector<unsigned char>(msg.begin(), msg.end()), pk);
+    pmsg.save(std::vector<uint8_t>(msg.begin(), msg.end()), pk);
     std::pair<Sign, Message> payload;
     payload.first = psign; payload.second = pmsg;
 

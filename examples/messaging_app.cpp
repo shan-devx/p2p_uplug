@@ -23,7 +23,7 @@ int main(){
   }
   payload.set_on_payload([](Message payload){
     std::cout << "\n" << payload.user_name() << ":- ";
-    for(char i : payload.data()){
+    for(char i : payload.buffer()){
     std::cout << i;
     }
     std::cout << "\n";
