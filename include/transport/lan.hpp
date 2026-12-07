@@ -332,6 +332,14 @@ class LanTransport{
           }
           payload_listener(peer);
         }
+        else{
+          if(std::erase(connected_pipe_peers_, peer)){
+            Log() << "\nconnected pipe peer disconnected\n";
+          }
+          if(std::erase(user_pipe_peers_, peer)){
+            Log() << "\nuser pipe peer disconnected\n";
+          }
+        }
       });
   }
 
