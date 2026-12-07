@@ -1,6 +1,8 @@
 # p2p_uplug
 C++ library for peer to peer payload transfer and synchronization(over LAN for now)
 
+<img width="1339" height="740" alt="image" src="https://github.com/user-attachments/assets/c3bc21a6-6b4b-4276-b7b1-6302da10f97d" />
+
 # Dependencies
 - Cmake (v3.14+)
 - C++20 compatible compiler (g++)
