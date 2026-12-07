@@ -27,7 +27,7 @@
 using boost::asio::ip::udp;
 using boost::asio::ip::tcp;
 
-boost::asio::ip::address_v4 my_ip(boost::asio::io_context& io);
+boost::asio::ip::address_v4 my_ip(boost::asio::io_context& io, const udp::endpoint& peer);
 
 struct msg_pair{
   std::array<uint8_t, sizeof(uint64_t)> header;
@@ -236,7 +236,7 @@ class LanTransport{
           tcp::endpoint connected_pipe_endpoint{sender_endpoint_.address(), port};
 
           if(connected_pipe_endpoint.address() ==  // echo 
-              my_ip(io_context_)){ introducer_listener(); return; }
+              my_ip(io_context_, sender_endpoint_)){ introducer_listener(); return; }
           for(auto i : connected_pipe_peers_){ // already connected user pipes
             if(i->socket().remote_endpoint() == connected_pipe_endpoint){
               introducer_listener();
@@ -251,7 +251,7 @@ class LanTransport{
             }
           }
 
-          auto local_ip = my_ip(io_context_);
+          auto local_ip = my_ip(io_context_, sender_endpoint_);
           auto remote_ip = sender_endpoint_.address().to_v4();
           if(local_ip >= remote_ip){
             introducer_listener();
