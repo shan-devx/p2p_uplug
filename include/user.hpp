@@ -93,6 +93,7 @@ class UserManager{
     sodium_memzero(sk, sizeof sk);
     sodium_memzero(key, sizeof key);
 
+    this->ok = true;
     return 0;
   }
 

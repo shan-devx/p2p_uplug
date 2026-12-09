@@ -1,0 +1,10 @@
+[build-system]
+requires = ["scikit-build-core", "pybind11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "p2p_uplug"
+version = "0.1.0"
+
+[tool.scikit-build]
+wheel.packages = ["python/p2p_uplug"]

@@ -7,8 +7,6 @@
 #include <log.hpp>
 
 int main(){
-  Log::init("log_p2p.txt");
-
   auto db = std::make_shared<Database>();
 
   UserManager user;
@@ -21,13 +19,14 @@ int main(){
     std::getline(std::cin, pass);
     user.init_user(pass);
   }
-  payload.set_on_payload([](Message payload){
-    std::cout << "\n" << payload.user_name() << ":- ";
-    for(char i : payload.buffer()){
+  payload.set_on_payload([](Message p){
+    std::cout << "\n" << p.user_name() << ":- ";
+    for(char i : p.buffer()){
     std::cout << i;
     }
     std::cout << "\n";
   });
+
   db->load();
 
   while(true){
